@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -12,6 +14,16 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - name: Firma fija (se crea una sola vez)
+        run: |
+          if [ ! -f android_debug.keystore ]; then
+            keytool -genkeypair -keystore android_debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Debug"
+            git config user.name "github-actions"
+            git config user.email "actions@github.com"
+            git add -f android_debug.keystore
+            git commit -m "Firma de depuracion"
+            git push
+          fi
       - name: Instalar Godot
         run: |
           BASE=https://github.com/godotengine/godot/releases/download/4.3-stable
@@ -25,7 +37,6 @@ jobs:
           rm Godot_v4.3*
       - name: Configurar Android
         run: |
-          keytool -genkeypair -keystore $HOME/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Debug"
           mkdir -p $HOME/.config/godot
           cat > $HOME/.config/godot/editor_settings-4.3.tres <<EOF
           [gd_resource type="EditorSettings" format=3]
@@ -33,7 +44,7 @@ jobs:
           [resource]
           export/android/android_sdk_path = "$ANDROID_HOME"
           export/android/java_sdk_path = "$JAVA_HOME"
-          export/android/debug_keystore = "$HOME/debug.keystore"
+          export/android/debug_keystore = "$GITHUB_WORKSPACE/android_debug.keystore"
           export/android/debug_keystore_user = "androiddebugkey"
           export/android/debug_keystore_pass = "android"
           EOF
