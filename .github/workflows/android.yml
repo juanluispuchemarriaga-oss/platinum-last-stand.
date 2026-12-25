@@ -1,0 +1,56 @@
+name: APK Android
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Instalar Godot
+        run: |
+          BASE=https://github.com/godotengine/godot/releases/download/4.3-stable
+          wget -q $BASE/Godot_v4.3-stable_linux.x86_64.zip
+          wget -q $BASE/Godot_v4.3-stable_export_templates.tpz
+          unzip -q Godot_v4.3-stable_linux.x86_64.zip -d $HOME/godot
+          mv $HOME/godot/Godot_v4.3-stable_linux.x86_64 $HOME/godot/godot
+          mkdir -p $HOME/.local/share/godot/export_templates
+          unzip -q Godot_v4.3-stable_export_templates.tpz -d $HOME/tpl
+          mv $HOME/tpl/templates $HOME/.local/share/godot/export_templates/4.3.stable
+          rm Godot_v4.3*
+      - name: Configurar Android
+        run: |
+          keytool -genkeypair -keystore $HOME/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Debug"
+          mkdir -p $HOME/.config/godot
+          cat > $HOME/.config/godot/editor_settings-4.3.tres <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/debug_keystore = "$HOME/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+      - name: Verificar scripts
+        shell: bash
+        run: |
+          G=$HOME/godot/godot
+          $G --headless --path . --import 2>&1 | tee log.txt
+          $G --headless --path . --quit-after 600 2>&1 | tee -a log.txt
+          $G --headless --path . res://scenes/game.tscn --quit-after 120 2>&1 | tee -a log.txt
+          if grep -E "SCRIPT ERROR|Parse Error" log.txt; then exit 1; fi
+      - name: Exportar APK
+        run: |
+          mkdir -p build
+          $HOME/godot/godot --headless --path . --export-debug "Android" build/platinum.apk
+          test -f build/platinum.apk
+      - uses: actions/upload-artifact@v6
+        with:
+          name: platinum-apk
+          path: build/platinum.apk
